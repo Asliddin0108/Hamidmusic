@@ -7,7 +7,7 @@ from typing import Callable, Any
 from aiogram.types import Message
 from aiogram import Bot
 
-from utils.user_management import is_admin, get_user, create_user, update_user
+from user_management import is_admin, get_user, create_user, update_user
 
 logger = logging.getLogger(__name__)
 
