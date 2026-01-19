@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 import time
+import sys
+import traceback
 
 from aiogram import Bot, Dispatcher
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
@@ -18,15 +20,21 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# 🔥 Force log ANY uncaught exception (Railway ko‘rishi uchun)
+def log_fatal_exception(exc_type, exc_value, exc_tb):
+    logger.critical("UNCAUGHT EXCEPTION", exc_info=(exc_type, exc_value, exc_tb))
+
+sys.excepthook = log_fatal_exception
+
 
 class VidZillaBot:
 
     def __init__(self):
-        self.bot: Bot | None = None
-        self.dp: Dispatcher | None = None
-        self.app: web.Application | None = None
-        self.runner: web.AppRunner | None = None
-        self.cleanup_task: asyncio.Task | None = None
+        self.bot = None
+        self.dp = None
+        self.app = None
+        self.runner = None
+        self.cleanup_task = None
 
     async def _create_bot_and_dispatcher(self) -> None:
         if not BOT_TOKEN:
@@ -72,23 +80,23 @@ class VidZillaBot:
         return web.Response(text="Webhook is active and working")
 
     async def _on_startup(self, app: web.Application) -> None:
-        if not WEBHOOK_URL:
-            logger.error("WEBHOOK_URL is not set! Check Railway environment variables.")
-            return
-
-        webhook_url = WEBHOOK_URL.rstrip("/") + WEBHOOK_PATH
-        logger.info(f"Setting webhook to {webhook_url}")
-
         try:
+            if not WEBHOOK_URL:
+                logger.critical("WEBHOOK_URL is NOT set! Bot will NOT receive updates.")
+                return
+
+            webhook_url = WEBHOOK_URL.rstrip("/") + WEBHOOK_PATH
+            logger.info(f"Setting webhook to {webhook_url}")
+
             await self.bot.set_webhook(webhook_url)
             logger.info("Webhook set successfully")
-        except Exception as e:
-            logger.error(f"Failed to set webhook: {e}")
-            return
 
-        # Start cleanup task
-        self.cleanup_task = asyncio.create_task(self._cleanup_old_files())
-        logger.info("Cleanup task started")
+            # Start cleanup task
+            self.cleanup_task = asyncio.create_task(self._cleanup_old_files())
+            logger.info("Cleanup task started")
+
+        except Exception as e:
+            logger.critical(f"FATAL during startup: {e}", exc_info=True)
 
     async def _on_shutdown(self, app: web.Application) -> None:
         logger.info("Shutting down bot...")
@@ -100,11 +108,14 @@ class VidZillaBot:
 
     async def _cleanup_old_files(self) -> None:
         """Remove temp files older than 1 hour"""
+        logger.info("Cleanup task loop started")
+
         while True:
             try:
                 await asyncio.sleep(1800)  # Run every 30 minutes
 
                 if not os.path.exists(TEMP_DIRECTORY):
+                    logger.warning("TEMP_DIRECTORY does not exist yet")
                     continue
 
                 now = time.time()
@@ -113,17 +124,22 @@ class VidZillaBot:
                 for filename in os.listdir(TEMP_DIRECTORY):
                     filepath = os.path.join(TEMP_DIRECTORY, filename)
                     if os.path.isfile(filepath):
-                        if now - os.path.getmtime(filepath) > 3600:  # 1 hour
-                            os.unlink(filepath)
-                            cleaned += 1
+                        try:
+                            if now - os.path.getmtime(filepath) > 3600:
+                                os.unlink(filepath)
+                                cleaned += 1
+                        except Exception as e:
+                            logger.error(f"File cleanup error: {filepath} -> {e}")
 
                 if cleaned > 0:
                     logger.info(f"Cleaned up {cleaned} old temp files")
 
             except asyncio.CancelledError:
+                logger.warning("Cleanup task cancelled")
                 break
             except Exception as e:
-                logger.error(f"Cleanup error: {e}")
+                logger.critical(f"FATAL in cleanup task: {e}", exc_info=True)
+                await asyncio.sleep(10)  # crash loop bo‘lmasin
 
     async def create_app(self) -> web.Application:
         await self._create_bot_and_dispatcher()
@@ -151,7 +167,7 @@ class VidZillaBot:
         except KeyboardInterrupt:
             logger.info("Received shutdown signal")
         except Exception as e:
-            logger.error(f"Application error: {e}")
+            logger.critical(f"APPLICATION FATAL ERROR: {e}", exc_info=True)
             raise
         finally:
             await self._cleanup()
@@ -172,7 +188,7 @@ async def main() -> None:
     except KeyboardInterrupt:
         logger.info("Bot stopped by user")
     except Exception as e:
-        logger.error(f"Fatal error: {e}")
+        logger.critical(f"Fatal error in main(): {e}", exc_info=True)
         raise
 
 
@@ -182,5 +198,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         logger.info("Application terminated")
     except Exception as e:
-        logger.error(f"Application failed to start: {e}")
+        logger.critical(f"Application failed to start: {e}", exc_info=True)
         exit(1)

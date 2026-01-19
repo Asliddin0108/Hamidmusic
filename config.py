@@ -23,12 +23,12 @@ WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "/webhook")
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 # SQLite configuration (MongoDB o‘rniga)
-SQLITE_PATH = os.getenv("SQLITE_PATH", "bot_data.db")
+SQLITE_PATH = os.getenv("SQLITE_PATH", "/tmp/bot_data.db")
 
 # User management configuration
 ADMIN_IDS = list(map(int, filter(None, os.getenv("ADMIN_IDS", "").split(","))))
 
-# Dictionary for identifying platform based on URL - Top platforms
+# Dictionary for identifying platform based on URL
 PLATFORM_IDENTIFIERS = {
     "youtube.com": "YouTube",
     "youtu.be": "YouTube",

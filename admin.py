@@ -1,22 +1,25 @@
-# admin.py - FREE version
+# admin.py - FREE version (Railway-safe)
 
 import asyncio
 import logging
 
-from aiogram import Bot, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message
 
-from config import ADMIN_IDS, BOT_TOKEN
-from utils.user_management import (
+from config import ADMIN_IDS
+from user_management import (
     broadcast_message_to_all_users,
     get_usage_stats,
     get_users_with_usernames,
     is_admin,
 )
-from utils.common_utils import admin_required, handle_errors, send_message_with_fallback, format_user_list
-
+from common_utils import (
+    admin_required,
+    handle_errors,
+    send_message_with_fallback,
+    format_user_list,
+)
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -28,27 +31,28 @@ class AdminActions(StatesGroup):
 
 @admin_required
 async def handle_admin_command(message: Message, state: FSMContext):
-    # Get basic stats
-    stats = await get_usage_stats()
+    try:
+        stats = await get_usage_stats() or {"total_users": 0, "total_downloads": 0}
 
-    admin_menu = f"""
-Admin Panel - FREE Version
+        admin_menu = (
+            "Admin Panel - FREE Version\n\n"
+            "Statistics:\n"
+            f"Total Users: {stats.get('total_users', 0)}\n"
+            f"Total Downloads: {stats.get('total_downloads', 0)}\n\n"
+            "Available Commands:\n"
+            "/broadcast - Send message to all users\n"
+            "/users - List users with usernames\n"
+            "/stats - Show detailed statistics\n\n"
+            "Note: This is the FREE version\n"
+            "For paid features, check other branches:\n"
+            "• channel-subscription-feature"
+        )
 
-Statistics:
-Total Users: {stats['total_users']}
-Total Downloads: {stats['total_downloads']}
+        await message.answer(admin_menu, parse_mode="Markdown")
 
-Available Commands:
-/broadcast - Send message to all users
-/users - List users with usernames
-/stats - Show detailed statistics
-
-Note: This is the FREE version
-For paid features, check other branches:
-• channel-subscription-feature
-"""
-
-    await message.answer(admin_menu, parse_mode="Markdown")
+    except Exception as e:
+        logger.critical(f"handle_admin_command FATAL: {e}", exc_info=True)
+        await message.answer("❌ Admin panel error. Try again later.")
 
 
 @admin_required
@@ -59,59 +63,54 @@ async def handle_broadcast_command(message: Message, state: FSMContext):
 
 @admin_required
 async def handle_broadcast_message(message: Message, state: FSMContext):
-    broadcast_text = message.text
-    await message.answer("Broadcasting message to all users...")
+    broadcast_text = message.text or ""
+    await message.answer("📣 Broadcasting message to all users...")
 
-    # Get bot instance
     bot = message.bot
 
     try:
         successful_sends, failed_sends = await broadcast_message_to_all_users(bot, broadcast_text)
 
-        result_message = f"""
-Broadcast Complete
-
-Results:
-Successful: {successful_sends}
-Failed: {failed_sends}
-Total: {successful_sends + failed_sends}
-"""
+        result_message = (
+            "Broadcast Complete\n\n"
+            f"Results:\n"
+            f"Successful: {successful_sends}\n"
+            f"Failed: {failed_sends}\n"
+            f"Total: {successful_sends + failed_sends}"
+        )
 
         await message.answer(result_message, parse_mode="Markdown")
         logger.info(f"Broadcast completed: {successful_sends} successful, {failed_sends} failed")
 
     except Exception as e:
-        await message.answer(f"Broadcast failed: {str(e)}")
-        logger.error(f"Broadcast error: {e}")
+        logger.critical(f"Broadcast FATAL: {e}", exc_info=True)
+        await message.answer("❌ Broadcast failed due to internal error.")
 
     await state.clear()
 
 
 @admin_required
-@handle_errors("Error getting users")
+@handle_errors("❌ Error getting users")
 async def handle_users_command(message: Message):
-    users = await get_users_with_usernames()
+    users = await get_users_with_usernames() or []
     users_text = format_user_list(users)
     await send_message_with_fallback(message.bot, message.chat.id, users_text, parse_mode="Markdown")
 
 
 @admin_required
-@handle_errors("Error getting stats")
+@handle_errors("❌ Error getting stats")
 async def handle_stats_command(message: Message):
-    stats = await get_usage_stats()
+    stats = await get_usage_stats() or {"total_users": 0, "total_downloads": 0}
 
-    stats_message = f"""
-Bot Statistics - FREE Version
-
-Users:
-• Total Users: {stats['total_users']}
-
-Downloads:
-• Total Downloads: {stats['total_downloads']}
-
-Note: This is the FREE version
-For advanced stats, check paid branches
-"""
+    stats_message = (
+        "Bot Statistics - FREE Version\n\n"
+        "Users:\n"
+        f"• Total Users: {stats.get('total_users', 0)}\n\n"
+        "Downloads:\n"
+        f"• Total Downloads: {stats.get('total_downloads', 0)}\n\n"
+        "Note: This is the FREE version\n"
+        "For advanced stats, check paid branches"
+    )
 
     await message.answer(stats_message, parse_mode="Markdown")
 
@@ -119,25 +118,22 @@ For advanced stats, check paid branches
 def register_admin_handlers(dp):
     from aiogram.filters import Command
 
-    # Admin commands
     dp.message.register(handle_admin_command, Command("admin"))
     dp.message.register(handle_broadcast_command, Command("broadcast"))
     dp.message.register(handle_users_command, Command("users"))
     dp.message.register(handle_stats_command, Command("stats"))
 
-    # Admin states
     dp.message.register(handle_broadcast_message, AdminActions.waiting_for_broadcast_message)
 
     logger.info("Admin handlers registered")
 
 
-# Export functions for use in main handlers
 __all__ = [
-    'AdminActions',
-    'handle_admin_command',
-    'handle_broadcast_command',
-    'handle_broadcast_message',
-    'handle_users_command',
-    'handle_stats_command',
-    'register_admin_handlers'
+    "AdminActions",
+    "handle_admin_command",
+    "handle_broadcast_command",
+    "handle_broadcast_message",
+    "handle_users_command",
+    "handle_stats_command",
+    "register_admin_handlers",
 ]
